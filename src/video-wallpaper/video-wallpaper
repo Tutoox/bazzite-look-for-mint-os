@@ -17,10 +17,11 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 
 NAME = "video-wallpaper"
 TITLE = "Video Wallpaper"
+COFFEE = "https://patreon.com/MST656"
 HOME = os.path.expanduser("~")
 DATA = os.path.join(GLib.get_user_data_dir(), NAME)
 PROGRAM = os.path.join(DATA, NAME)
-# An installed package (video-wallpaper-4-mint or bazzite-look) brings its own menu entries,
+# An installed package (video-wallpaper-4-mint or bazzite-look-for-mint-os) brings its own menu entries,
 # so a copy in the home folder steps aside for it.
 SYSTEM = "/usr/bin/video-wallpaper"
 PACKAGED = os.path.realpath(__file__).startswith("/usr/share/")
@@ -363,6 +364,9 @@ class Settings(Gtk.Application):
         row(2, "Size", fit)
         row(3, "Sound", volume)
         row(4, "Pause behind maximized windows", pause)
+        coffee = Gtk.LinkButton.new_with_label(COFFEE, "Buy me a coffee")
+        coffee.set_halign(Gtk.Align.END)
+        grid.attach(coffee, 0, 5, 2, 1)
 
         def turn(_, on):
             if on and not load()["video"]:

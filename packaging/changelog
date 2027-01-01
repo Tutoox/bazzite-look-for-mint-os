@@ -1,3 +1,11 @@
+bazzite-look-for-mint-os (2.4) stable; urgency=low
+
+  * Renamed from bazzite-look to bazzite-look-for-mint-os. Installing it replaces
+    bazzite-look. The command is still bazzite-look.
+  * Add a Buy me a coffee button.
+
+ -- @MAINTAINER@  Fri, 01 Jan 2027 09:00:00 +0000
+
 bazzite-look (2.3) stable; urgency=low
 
   * The Bazzite wallpaper is the default: Video Wallpaper is included, switched off,

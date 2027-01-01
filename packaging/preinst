@@ -1,5 +1,0 @@
-#!/bin/sh
-set -e
-# Version 2.2 installed this file directly; now entries.sh takes care of it
-dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/video-wallpaper.desktop 2.3~ bazzite-look -- "$@"
-exit 0

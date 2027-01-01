@@ -4,7 +4,7 @@
 #   bazzite-look          apply it
 #   bazzite-look --undo   go back to what you had before
 #   bazzite-look --menu   ask which one in a window
-# Without the package installed, use ./bazzite-look.sh in place of bazzite-look.
+# Without the package installed, use ./bazzite-look-for-mint-os.sh in place of bazzite-look.
 # The Bazzite wallpaper is the default. Video Wallpaper is included, switched off.
 # Changes your user only; no admin password or internet needed.
 set -Eeuo pipefail
@@ -249,8 +249,8 @@ menu() {
   code=0
   choice=$(zenity --question --title="Bazzite Look" --icon-name=bazzite-look --width=420 \
     --text="$now\n\nThe screen blinks for a few seconds when you switch. Your windows stay open." \
-    --ok-label="Apply Bazzite" --cancel-label="Close" --extra-button="Go back to my earlier look" 2>/dev/null) || code=$?
-  if [ -n "$choice" ]; then undo; elif [ "$code" = 0 ]; then apply; fi
+    --ok-label="Apply Bazzite" --cancel-label="Close" --extra-button="Go back to my earlier look" --extra-button="Buy me a coffee" 2>/dev/null) || code=$?
+  if [ "$choice" = "Buy me a coffee" ]; then xdg-open https://patreon.com/MST656; elif [ -n "$choice" ]; then undo; elif [ "$code" = 0 ]; then apply; fi
 }
 
 mode="${1:-}"

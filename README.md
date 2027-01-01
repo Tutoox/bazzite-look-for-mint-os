@@ -11,6 +11,8 @@ underneath, and you can go back to your earlier look at any time.
 
 This is a fan project. It is not made or endorsed by Bazzite, KDE, Valve or Linux Mint.
 
+[![Buy me a coffee](.github/buy-me-a-coffee.svg)](https://patreon.com/MST656)
+
 ## Install
 
 You need Linux Mint with the Cinnamon desktop. It was made and tested on Mint 22.3.
@@ -22,10 +24,11 @@ Everything it needs comes with Mint.
 Or in a terminal, in the folder where you saved it:
 
 ```bash
-sudo apt install ./bazzite-look_2.3_all.deb
+sudo apt install ./bazzite-look-for-mint-os_2.4_all.deb
 ```
 
-Installing does not change your desktop yet.
+Installing does not change your desktop yet. If you have the older package
+`bazzite-look`, this one replaces it.
 
 ## Turn it on or off
 
@@ -97,17 +100,17 @@ and choose **Configure**.
 
 ## Use it without installing
 
-Download `bazzite-look.sh` from the [latest release](../../releases/latest). In the
+Download `bazzite-look-for-mint-os.sh` from the [latest release](../../releases/latest). In the
 folder where you saved it, run:
 
 ```bash
-bash bazzite-look.sh
+bash bazzite-look-for-mint-os.sh
 ```
 
 To go back:
 
 ```bash
-bash bazzite-look.sh --undo
+bash bazzite-look-for-mint-os.sh --undo
 ```
 
 ## Fix problems
@@ -133,7 +136,7 @@ video-wallpaper uninstall
 Then remove the package:
 
 ```bash
-sudo apt remove bazzite-look
+sudo apt remove bazzite-look-for-mint-os
 ```
 
 If you removed the package first, you can still go back with this:
@@ -162,8 +165,14 @@ rm -rf ~/.local/share/bazzite-look
 ./build.sh
 ```
 
-This makes `bazzite-look.sh` and the `.deb` file. `src/video-wallpaper` is a copy of
+This makes `bazzite-look-for-mint-os.sh` and the `.deb` file. `src/video-wallpaper` is a copy of
 `src` from [video-wallpaper-4-mint](../../../video-wallpaper-4-mint).
+
+## Support
+
+This is free for everyone. If you like it, you can
+[buy me a coffee on Patreon](https://patreon.com/MST656). It goes to
+the maker of this package, not to Bazzite, KDE, Valve or Linux Mint.
 
 ## License and credits
 

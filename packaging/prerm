@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
-    sh /usr/share/bazzite-look/video-wallpaper/entries.sh remove /usr/share/bazzite-look/video-wallpaper
+    files=/usr/share/bazzite-look-for-mint-os/video-wallpaper
+    sh "$files/entries.sh" remove "$files"
 fi
 exit 0

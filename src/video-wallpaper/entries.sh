@@ -1,5 +1,5 @@
 # Adds or removes the command, menu entry, login start and right-click entries of Video Wallpaper.
-# Used by the packages video-wallpaper-4-mint and bazzite-look, which can both be installed:
+# Used by the packages video-wallpaper-4-mint and bazzite-look-for-mint-os, which can both be installed:
 # the alternatives system keeps one of the two copies active and switches over when one is removed.
 #   entries.sh add DIR PRIORITY | entries.sh remove DIR
 case "$1" in

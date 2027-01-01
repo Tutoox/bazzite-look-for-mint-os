@@ -1,9 +1,9 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: bazzite-look
+Upstream-Name: bazzite-look-for-mint-os
 Comment: A fan project. Not made or endorsed by Bazzite, Universal Blue, KDE, Valve
  or Linux Mint. Names and logos belong to their owners.
 
-Files: src/bazzite-look.in.sh src/launcher/* src/panel/* src/video-wallpaper/* build.sh packaging/*
+Files: .github/* src/bazzite-look.in.sh src/launcher/* src/panel/* src/video-wallpaper/* build.sh packaging/*
 Copyright: 2027 Tutoox
 License: GPL-3+
 

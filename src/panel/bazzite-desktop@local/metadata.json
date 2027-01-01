@@ -1,0 +1,8 @@
+{
+    "uuid": "bazzite-desktop@local",
+    "name": "Bazzite Desktop",
+    "description": "Floating panel, floating popups and two-line clock, part of the Bazzite look",
+    "version": "2.0",
+    "url": "local",
+    "cinnamon-version": ["6.0", "6.2", "6.4", "6.6", "6.8"]
+}

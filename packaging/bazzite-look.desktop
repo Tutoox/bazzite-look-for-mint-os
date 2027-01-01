@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Bazzite Look
+Comment=Make this desktop look and behave like Bazzite, or go back
+Exec=bazzite-look --menu
+Icon=bazzite-look
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=bazzite;theme;kde;plasma;look;undo;
+OnlyShowIn=X-Cinnamon;

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+    sh /usr/share/bazzite-look/video-wallpaper/entries.sh remove /usr/share/bazzite-look/video-wallpaper
+fi
+exit 0

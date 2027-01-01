@@ -1,0 +1,8 @@
+[Nemo Action]
+Name=Set as _Video Wallpaper
+Comment=Play this video behind the desktop icons
+Exec=/usr/bin/video-wallpaper set %F
+Icon-Name=video-x-generic
+Selection=s
+Mimetypes=video/*;
+Quote=double

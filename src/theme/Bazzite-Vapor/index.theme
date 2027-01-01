@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Bazzite-Vapor
+Comment=Vapor colors on KDE Breeze and Mint-Y
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=Bazzite-Vapor
+MetacityTheme=Bazzite-Vapor
+IconTheme=breeze-dark
+CursorTheme=breeze_cursors

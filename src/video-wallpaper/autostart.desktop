@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Video Wallpaper
+Comment=Plays your video wallpaper if you turned it on
+Exec=video-wallpaper run
+Icon=video-x-generic
+Terminal=false
+NoDisplay=true
+OnlyShowIn=X-Cinnamon;

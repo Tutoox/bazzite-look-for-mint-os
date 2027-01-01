@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Video Wallpaper
+Comment=Play a video behind the desktop icons
+Exec=video-wallpaper settings
+Icon=video-x-generic
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=video;mp4;live;animated;wallpaper;background;
+OnlyShowIn=X-Cinnamon;

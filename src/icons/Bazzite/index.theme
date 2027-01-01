@@ -1,0 +1,19 @@
+[Icon Theme]
+Name=Bazzite
+Comment=KDE Breeze Dark with matching tray and title bar symbols
+Inherits=breeze-dark,breeze,Papirus-Dark,Mint-Y,hicolor
+Directories=actions,status
+
+[actions]
+Context=Actions
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[status]
+Context=Status
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable

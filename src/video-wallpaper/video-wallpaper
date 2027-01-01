@@ -1,0 +1,506 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Video Wallpaper for Linux Mint (Cinnamon): plays a video behind the desktop icons.
+
+  video-wallpaper set FILE    use this video
+  video-wallpaper start | stop | settings
+  video-wallpaper install     without the package: add it to the menus and login startup for this user
+  video-wallpaper uninstall   turn it off and take that away again
+"""
+import ctypes, json, locale, os, shutil, subprocess, sys, time
+from ctypes import POINTER, Structure, c_char_p, c_int, c_long, c_uint64, c_ulong, c_void_p
+
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+NAME = "video-wallpaper"
+TITLE = "Video Wallpaper"
+HOME = os.path.expanduser("~")
+DATA = os.path.join(GLib.get_user_data_dir(), NAME)
+PROGRAM = os.path.join(DATA, NAME)
+# An installed package (video-wallpaper-4-mint or bazzite-look) brings its own menu entries,
+# so a copy in the home folder steps aside for it.
+SYSTEM = "/usr/bin/video-wallpaper"
+PACKAGED = os.path.realpath(__file__).startswith("/usr/share/")
+CONFIG = os.path.join(GLib.get_user_config_dir(), NAME, "settings.json")
+DEFAULTS = {"on": False, "video": "", "volume": 0, "fit": "fill", "pause": True}
+# Other video wallpaper programs that fight with the desktop icons; they are kept underneath too
+RIVALS = ("hidamari",)
+
+
+# ---- Settings file ----------------------------------------------------------
+
+def load():
+    try:
+        with open(CONFIG) as f:
+            return {**DEFAULTS, **json.load(f)}
+    except (OSError, ValueError):
+        return dict(DEFAULTS)
+
+
+def save(**changes):
+    now = load()
+    data = {**now, **changes}
+    if data == now and os.path.exists(CONFIG):
+        return
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    with open(CONFIG + ".new", "w") as f:
+        json.dump(data, f, indent=2)
+    os.replace(CONFIG + ".new", CONFIG)
+
+
+def notify(text):
+    subprocess.run(["notify-send", "-i", "video-x-generic", TITLE, text], stderr=subprocess.DEVNULL, check=False)
+
+
+def is_video(path):
+    kind, _ = Gio.content_type_guess(path, None)
+    return os.path.isfile(path) and kind.startswith("video/")
+
+
+# ---- The mpv video engine ---------------------------------------------------
+
+class Event(Structure):
+    _fields_ = [("id", c_int), ("error", c_int), ("reply", c_uint64), ("data", c_void_p)]
+
+
+class EndFile(Structure):
+    _fields_ = [("reason", c_int), ("error", c_int)]
+
+
+def load_mpv():
+    for name in ("libmpv.so.2", "libmpv.so.1"):
+        try:
+            lib = ctypes.CDLL(name)
+            break
+        except OSError:
+            continue
+    else:
+        return None
+    lib.mpv_create.restype = c_void_p
+    lib.mpv_wait_event.restype = POINTER(Event)
+    lib.mpv_wait_event.argtypes = [c_void_p, ctypes.c_double]
+    lib.mpv_initialize.argtypes = lib.mpv_terminate_destroy.argtypes = [c_void_p]
+    lib.mpv_set_option_string.argtypes = lib.mpv_set_property_string.argtypes = [c_void_p, c_char_p, c_char_p]
+    lib.mpv_command.argtypes = [c_void_p, POINTER(c_char_p)]
+    return lib
+
+
+class Player:
+    END_FILE, FAILED = 7, 4
+
+    def __init__(self, lib, xid, on_error):
+        self.lib, self.on_error, self.video = lib, on_error, None
+        locale.setlocale(locale.LC_NUMERIC, "C")  # mpv refuses to start otherwise
+        self.mpv = c_void_p(lib.mpv_create())
+        for key, value in {
+            "wid": xid, "vo": "gpu", "hwdec": "auto-safe", "loop-file": "inf", "keep-open": "yes", "idle": "yes",
+            "stop-screensaver": "no", "osc": "no", "osd-level": 0, "input-default-bindings": "no",
+            "input-vo-keyboard": "no", "input-cursor": "no", "cursor-autohide": "no", "ytdl": "no",
+            "sub": "no", "load-scripts": "no", "config": "no", "demuxer-max-bytes": "24MiB",
+            "demuxer-max-back-bytes": "8MiB", "audio-client-name": TITLE,
+        }.items():
+            lib.mpv_set_option_string(self.mpv, key.encode(), str(value).encode())
+        if lib.mpv_initialize(self.mpv) < 0:
+            raise RuntimeError("the mpv video engine did not start")
+        self.timer = GLib.timeout_add_seconds(1, self._events)
+
+    def set(self, key, value):
+        self.lib.mpv_set_property_string(self.mpv, key.encode(), str(value).encode())
+
+    def apply(self, cfg):
+        self.set("panscan", 1.0 if cfg["fit"] == "fill" else 0.0)
+        self.set("keepaspect", "no" if cfg["fit"] == "stretch" else "yes")
+        self.set("volume", cfg["volume"])
+        self.set("aid", "auto" if cfg["volume"] else "no")
+        if cfg["video"] != self.video:
+            self.video = cfg["video"]
+            words = [b"loadfile", os.fsencode(self.video), None]
+            self.lib.mpv_command(self.mpv, (c_char_p * 3)(*words))
+
+    def pause(self, on):
+        self.set("pause", "yes" if on else "no")
+
+    def _events(self):
+        while True:
+            event = self.lib.mpv_wait_event(self.mpv, 0).contents
+            if event.id == 0:
+                return True
+            if event.id == self.END_FILE and ctypes.cast(event.data, POINTER(EndFile)).contents.reason == self.FAILED:
+                self.on_error()
+
+    def close(self):
+        GLib.source_remove(self.timer)
+        self.lib.mpv_terminate_destroy(self.mpv)
+
+
+# ---- Window order -----------------------------------------------------------
+
+class ClientMessage(Structure):
+    _fields_ = [("type", c_int), ("serial", c_ulong), ("send_event", c_int), ("display", c_void_p), ("window", c_ulong),
+                ("message", c_ulong), ("format", c_int), ("values", c_long * 5), ("pad", c_long * 12)]
+
+
+class Lowerer:
+    """Sends windows to the bottom. Cinnamon ignores a plain "lower" request, but follows _NET_RESTACK_WINDOW."""
+
+    def __init__(self):
+        self.x = ctypes.CDLL("libX11.so.6")
+        self.x.XOpenDisplay.restype = c_void_p
+        self.x.XDefaultRootWindow.restype = self.x.XInternAtom.restype = c_ulong
+        self.x.XDefaultRootWindow.argtypes = [c_void_p]
+        self.x.XInternAtom.argtypes = [c_void_p, c_char_p, c_int]
+        self.x.XSendEvent.argtypes = [c_void_p, c_ulong, c_int, c_long, c_void_p]
+        self.x.XFlush.argtypes = [c_void_p]
+        self.display = self.x.XOpenDisplay(None)
+        self.root = self.x.XDefaultRootWindow(self.display)
+        self.atom = self.x.XInternAtom(self.display, b"_NET_RESTACK_WINDOW", 0)
+
+    def lower(self, xid):
+        pager, below, client_message, to_manager = 2, 1, 33, (1 << 20) | (1 << 19)
+        event = ClientMessage(client_message, 0, 1, self.display, xid, self.atom, 32, (c_long * 5)(pager, 0, below))
+        self.x.XSendEvent(self.display, self.root, 0, to_manager, ctypes.byref(event))
+        self.x.XFlush(self.display)
+
+
+# ---- The wallpaper itself ---------------------------------------------------
+
+class Screen:
+    """One borderless desktop window with its own player, covering one monitor."""
+
+    def __init__(self, lib, area, on_error):
+        import cairo
+        self.area = area
+        self.window = w = Gtk.Window(title=TITLE, decorated=False, skip_taskbar_hint=True, skip_pager_hint=True,
+                                     accept_focus=False, focus_on_map=False, resizable=False)
+        w.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        w.set_app_paintable(True)
+        w.connect("draw", lambda _, cr: cr.paint())  # black until the video starts
+        w.set_size_request(area.width, area.height)
+        w.move(area.x, area.y)
+        w.stick()
+        w.realize()
+        w.input_shape_combine_region(cairo.Region())  # clicks always go to the desktop icons
+        w.show()
+        self.xid = w.get_window().get_xid()
+        self.player = Player(lib, self.xid, on_error)
+
+    def close(self):
+        self.player.close()
+        self.window.destroy()
+
+
+class Wallpaper(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="local.VideoWallpaper")
+        self.screens, self.jobs, self.locked, self.paused, self.failed = [], {}, False, None, None
+
+    def do_activate(self):
+        if self.screens:
+            return
+        gi.require_version("Wnck", "3.0")
+        gi.require_version("GdkX11", "3.0")
+        from gi.repository import GdkX11, Wnck  # noqa: F401 (GdkX11 provides get_xid)
+        self.Wnck = Wnck
+        self.lib = load_mpv()
+        if not self.lib:
+            notify("The mpv video engine is missing. Install it with: sudo apt install libmpv2")
+            return
+        self.hold()
+        self.lowerer = Lowerer()
+        self.display = Gdk.Display.get_default()
+        self.wnck = Wnck.Screen.get_default()
+        self.wnck.force_update()
+
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        self.watch = Gio.File.new_for_path(os.path.dirname(CONFIG)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+        self.watch.connect("changed", lambda *_: self.later("apply", self.apply, 150))
+
+        self.wnck.connect("window-stacking-changed", lambda *_: self.later("order", self.order, 60))
+        for name in ("active-window-changed", "active-workspace-changed", "showing-desktop-changed", "window-closed"):
+            self.wnck.connect(name, self.look)
+        self.wnck.connect("window-opened", lambda _, w: self.follow(w))
+        for w in self.wnck.get_windows():
+            self.follow(w)
+
+        gdk = Gdk.Screen.get_default()
+        for name in ("monitors-changed", "size-changed"):
+            gdk.connect(name, lambda *_: self.later("build", self.build, 800))
+        Gio.bus_get_sync(Gio.BusType.SESSION).signal_subscribe(
+            None, "org.cinnamon.ScreenSaver", "ActiveChanged", None, None, Gio.DBusSignalFlags.NONE, self.on_lock)
+        self.build()
+
+    def later(self, key, job, delay):
+        """Runs a job once after things settle down."""
+        if key in self.jobs:
+            GLib.source_remove(self.jobs[key])
+
+        def run():
+            del self.jobs[key]
+            job()
+            return False
+        self.jobs[key] = GLib.timeout_add(delay, run)
+
+    def follow(self, window):
+        window.connect("state-changed", self.look)
+        window.connect("workspace-changed", self.look)
+        self.look()
+
+    def look(self, *_):
+        self.later("pause", self.update_pause, 250)
+
+    def on_lock(self, _bus, _sender, _path, _iface, _signal, args):
+        self.locked = args.unpack()[0]
+        self.look()
+
+    def build(self):
+        for s in self.screens:
+            s.close()
+        monitors = [self.display.get_monitor(i).get_geometry() for i in range(self.display.get_n_monitors())]
+        self.screens = [Screen(self.lib, area, self.on_error) for area in monitors]
+        self.paused = None
+        self.apply()
+        self.later("order", self.order, 200)
+
+    def apply(self):
+        cfg = self.cfg = load()
+        if not cfg["on"]:
+            for s in self.screens:
+                s.close()
+            self.screens = []
+            return self.quit()
+        if not os.path.isfile(cfg["video"]):
+            return self.on_error()
+        for s in self.screens:
+            s.player.apply(cfg)
+        self.paused = None
+        self.update_pause()
+
+    def on_error(self):
+        video = self.cfg["video"]
+        if video != self.failed:
+            self.failed = video
+            notify(f"Cannot play “{os.path.basename(video) or 'no video chosen'}”. Choose another in Video Wallpaper.")
+
+    def order(self):
+        """Keeps the icons above the video, and the video above other wallpaper programs."""
+        mine = {s.xid for s in self.screens}
+        stack = [w for w in self.wnck.get_windows_stacked() if w.get_window_type() == self.Wnck.WindowType.DESKTOP]
+        where = {w.get_xid(): i for i, w in enumerate(stack)}
+        names = {w.get_xid(): (w.get_class_group_name() or "").lower() for w in stack}
+        icons = [where[x] for x in where if names[x] == "nemo-desktop"]
+        ours = [where[x] for x in where if x in mine]
+        if not ours:
+            return
+        low = [x for x in where if x in mine and icons and where[x] > min(icons)]
+        low += [x for x in where if names[x] in RIVALS and (low or where[x] > min(ours))]
+        for xid in low:
+            self.lowerer.lower(xid)
+
+    def covered(self, area):
+        space, scale = self.wnck.get_active_workspace(), self.screens[0].window.get_scale_factor()
+        for w in self.wnck.get_windows():
+            if w.is_minimized() or w.get_window_type() in (self.Wnck.WindowType.DESKTOP, self.Wnck.WindowType.DOCK):
+                continue
+            if not (w.is_fullscreen() or w.is_maximized()) or (space and not w.is_visible_on_workspace(space)):
+                continue
+            x, y, width, height = (n / scale for n in w.get_geometry())
+            if area.x <= x + width / 2 < area.x + area.width and area.y <= y + height / 2 < area.y + area.height:
+                return True
+        return False
+
+    def update_pause(self):
+        showing = self.wnck.get_showing_desktop()
+        state = [self.locked or (self.cfg["pause"] and not showing and self.covered(s.area)) for s in self.screens]
+        if state != self.paused:
+            self.paused = state
+            for s, on in zip(self.screens, state):
+                s.player.pause(on)
+
+
+# ---- Settings window --------------------------------------------------------
+
+class Settings(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="local.VideoWallpaper.Settings")
+
+    def do_activate(self):
+        if self.get_windows():
+            return self.get_windows()[0].present()
+        cfg = load()
+        win = Gtk.ApplicationWindow(application=self, title=TITLE, resizable=False, icon_name="video-x-generic")
+        grid = Gtk.Grid(row_spacing=14, column_spacing=18, margin=20)
+        win.add(grid)
+
+        def row(y, label, widget):
+            grid.attach(Gtk.Label(label=label, xalign=0), 0, y, 1, 1)
+            widget.set_hexpand(True)
+            grid.attach(widget, 1, y, 1, 1)
+
+        switch = Gtk.Switch(active=cfg["on"], halign=Gtk.Align.START)
+        chooser = Gtk.FileChooserButton(title="Choose a video", width_chars=30)
+        videos = Gtk.FileFilter()
+        videos.set_name("Videos")
+        videos.add_mime_type("video/*")
+        chooser.add_filter(videos)
+        if os.path.isfile(cfg["video"]):
+            chooser.set_filename(cfg["video"])
+        else:
+            chooser.set_current_folder(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or HOME)
+        fit = Gtk.ComboBoxText()
+        for key, text in (("fill", "Fill the screen"), ("fit", "Show the whole video"), ("stretch", "Stretch")):
+            fit.append(key, text)
+        fit.set_active_id(cfg["fit"])
+        volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        volume.set_value_pos(Gtk.PositionType.RIGHT)
+        volume.set_value(cfg["volume"])
+        pause = Gtk.Switch(active=cfg["pause"], halign=Gtk.Align.START)
+
+        row(0, "Video wallpaper", switch)
+        row(1, "Video", chooser)
+        row(2, "Size", fit)
+        row(3, "Sound", volume)
+        row(4, "Pause behind maximized windows", pause)
+
+        def turn(_, on):
+            if on and not load()["video"]:
+                chooser.grab_focus()
+                notify("Choose a video first.")
+                return True
+            save(on=on)
+            if on:
+                launch()
+            return False
+
+        def choose(_):
+            if chooser.get_filename():
+                save(video=chooser.get_filename(), on=True)
+                switch.set_active(True)
+                launch()
+        switch.connect("state-set", turn)
+        chooser.connect("file-set", choose)
+        fit.connect("changed", lambda _: save(fit=fit.get_active_id()))
+        volume.connect("value-changed", lambda _: save(volume=int(volume.get_value())))
+        pause.connect("state-set", lambda _, on: save(pause=on) and False)
+
+        def refresh(*_):  # the video can also be changed by right-clicking a file
+            now = load()
+            if os.path.isfile(now["video"]) and chooser.get_filename() != now["video"]:
+                chooser.set_filename(now["video"])
+            switch.set_active(now["on"])
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        self.watch = Gio.File.new_for_path(os.path.dirname(CONFIG)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+        self.watch.connect("changed", refresh)
+        win.show_all()
+
+
+# ---- Commands ---------------------------------------------------------------
+
+def launch():
+    """Starts the wallpaper in the background. A second copy just hands over to the first and ends."""
+    handlers(True)
+    me = PROGRAM if os.path.exists(PROGRAM) and not PACKAGED else os.path.realpath(__file__)
+    subprocess.Popen([me, "run"], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def places():
+    quoted = f'"{PROGRAM}"'
+    entry = f"[Desktop Entry]\nType=Application\nName={TITLE}\nComment=Play a video behind the desktop icons\nIcon=video-x-generic\n"
+    actions = os.path.join(GLib.get_user_data_dir(), "nemo", "actions")
+    return {
+        os.path.join(GLib.get_user_data_dir(), "applications", NAME + ".desktop"):
+            entry + f"Exec={quoted} settings\nTerminal=false\nCategories=Settings;DesktopSettings;\nKeywords=video;mp4;live;animated;wallpaper;background;\n",
+        os.path.join(GLib.get_user_config_dir(), "autostart", NAME + ".desktop"):
+            entry + f"Exec={quoted} run\nTerminal=false\nNoDisplay=true\n",
+        os.path.join(actions, NAME + "-set.nemo_action"):
+            f"[Nemo Action]\nName=Set as _Video Wallpaper\nComment=Play this video behind the desktop icons\n"
+            f"Exec={PROGRAM} set %F\nIcon-Name=video-x-generic\nSelection=s\nMimetypes=video/*;\nQuote=double\n",
+        os.path.join(actions, NAME + "-settings.nemo_action"):
+            f"[Nemo Action]\nName=_Video Wallpaper Settings\nComment=Choose a video to play behind the desktop icons\n"
+            f"Exec={PROGRAM} settings\nIcon-Name=video-x-generic\nSelection=none\nExtensions=any;\nConditions=desktop;\n",
+    }
+
+
+def handlers(add):
+    """Mint hides the icons when it sees another desktop window, unless that window is on this list."""
+    desktop = Gio.Settings.new("org.nemo.desktop")
+    names = [NAME, NAME.capitalize(), *RIVALS, *(r.capitalize() for r in RIVALS)]
+    now = list(desktop.get_strv("ignored-desktop-handlers"))
+    new = [n for n in now if n not in names] + (names if add else [])
+    if new != now:
+        desktop.set_strv("ignored-desktop-handlers", new)
+        Gio.Settings.sync()
+
+
+def remove_home_copy():
+    for path in places():
+        if os.path.exists(path):
+            os.remove(path)
+    shutil.rmtree(DATA, ignore_errors=True)
+
+
+def install():
+    if PACKAGED:
+        print("Already installed. Open Video Wallpaper from the menu.")
+        return
+    os.makedirs(DATA, exist_ok=True)
+    if os.path.abspath(__file__) != PROGRAM:
+        shutil.copyfile(__file__, PROGRAM)
+    os.chmod(PROGRAM, 0o755)
+    for path, text in places().items():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+    handlers(True)
+    print("Installed. Right-click a video and choose “Set as Video Wallpaper”, or open Video Wallpaper from the menu.")
+
+
+def uninstall():
+    save(on=False)
+    time.sleep(1)
+    remove_home_copy()
+    handlers(False)
+    shutil.rmtree(os.path.dirname(CONFIG), ignore_errors=True)
+    print("Video Wallpaper is off and its settings are gone. Your videos were not touched.")
+    if PACKAGED:
+        print("To remove the program too: sudo apt remove " + os.path.realpath(__file__).split("/")[3])
+
+
+def main():
+    command, rest = (sys.argv[1] if len(sys.argv) > 1 else "settings"), sys.argv[2:]
+    if os.path.realpath(__file__) == PROGRAM and os.access(SYSTEM, os.X_OK):
+        remove_home_copy()  # the settings stay
+        os.execv(SYSTEM, [SYSTEM, *sys.argv[1:]])
+    GLib.set_prgname(NAME)
+    Gdk.set_program_class(NAME.capitalize())
+    if command == "run":
+        return Wallpaper().run(None) if load()["on"] else 0
+    if command == "settings":
+        return Settings().run(None)
+    if command == "set" and len(rest) == 1:
+        path = os.path.abspath(rest[0])
+        if not is_video(path):
+            notify(f"“{os.path.basename(path)}” is not a video.")
+            return 1
+        save(video=path, on=True)
+        launch()
+    elif command == "start":
+        save(on=True) if load()["video"] else None
+        launch()
+    elif command == "stop":
+        save(on=False)
+    elif command == "install":
+        install()
+    elif command == "uninstall":
+        uninstall()
+    else:
+        print(__doc__)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,8 @@
+{
+    "uuid": "bazzite-launcher@local",
+    "name": "Bazzite Launcher",
+    "description": "KDE-style application launcher, part of the Bazzite look",
+    "icon": "applications-other",
+    "max-instances": 1,
+    "version": "2.0"
+}

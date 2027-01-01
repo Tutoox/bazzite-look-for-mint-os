@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# Version 2.2 installed this file directly; now entries.sh takes care of it
+dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/video-wallpaper.desktop 2.3~ bazzite-look -- "$@"
+if [ "$1" = configure ]; then
+    sh /usr/share/bazzite-look/video-wallpaper/entries.sh add /usr/share/bazzite-look/video-wallpaper 50
+    echo "Installed. Open \"Bazzite Look\" from the menu to turn it on. Video Wallpaper is included, switched off."
+fi
+exit 0

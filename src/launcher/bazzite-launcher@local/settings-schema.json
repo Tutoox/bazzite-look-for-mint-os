@@ -1,0 +1,26 @@
+{
+    "general": { "type": "header", "description": "Launcher" },
+    "overlay-key": {
+        "type": "keybinding",
+        "description": "Keyboard shortcut to open and close the launcher",
+        "default": "Super_L::Super_R"
+    },
+    "category-hover": {
+        "type": "switch",
+        "description": "Switch categories when the pointer rests on them",
+        "tooltip": "Off is the KDE default: click a category to open it",
+        "default": false
+    },
+    "icon-size": {
+        "type": "spinbutton",
+        "description": "Panel icon size",
+        "default": 30,
+        "min": 16,
+        "max": 64,
+        "step": 1,
+        "units": "px"
+    },
+    "popup-width": { "type": "generic", "default": 655 },
+    "popup-height": { "type": "generic", "default": 516 },
+    "usage": { "type": "generic", "default": {} }
+}

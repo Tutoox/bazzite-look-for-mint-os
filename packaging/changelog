@@ -1,0 +1,21 @@
+bazzite-look (2.3) stable; urgency=low
+
+  * The Bazzite wallpaper is the default: Video Wallpaper is included, switched off,
+    and applying the look switches it off.
+  * Works next to the separate package video-wallpaper-4-mint.
+  * Can be built from source with build.sh.
+
+ -- @MAINTAINER@  Fri, 01 Jan 2027 08:00:00 +0000
+
+bazzite-look (2.2) stable; urgency=low
+
+  * Add Video Wallpaper: plays a video behind the desktop icons.
+
+ -- @MAINTAINER@  Fri, 01 Jan 2027 07:45:00 +0000
+
+bazzite-look (2.1) stable; urgency=low
+
+  * First package: menu entry, choice window, saved undo file.
+  * KDE-style launcher, floating panel, window style and shortcuts.
+
+ -- @MAINTAINER@  Fri, 01 Jan 2027 06:45:00 +0000

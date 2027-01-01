@@ -1,0 +1,8 @@
+[Nemo Action]
+Name=_Video Wallpaper Settings
+Comment=Choose a video to play behind the desktop icons
+Exec=/usr/bin/video-wallpaper settings
+Icon-Name=video-x-generic
+Selection=none
+Extensions=any;
+Conditions=desktop;
